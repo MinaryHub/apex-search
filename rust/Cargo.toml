@@ -1,0 +1,18 @@
+[package]
+name = "apex_search"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+description = "APEX-Search v1.0.0: Adaptive Piecewise Entropy-Routed Vector Search & 3-Tier Dynamic LSM Engine (Native Rust + AVX-512 + 2 MiB THP)"
+repository = "https://github.com/MinaryHub/apex-search"
+readme = "../README.md"
+keywords = ["search", "simd", "avx512", "learned-index", "lsm"]
+categories = ["algorithms", "data-structures"]
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
