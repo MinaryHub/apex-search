@@ -1,0 +1,62 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to build and publish (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  publish-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Build portable x86_64 SDK, verify tests, and package assets
+        run: |
+          make all ARCH_FLAGS="-march=x86-64-v3"
+          make test ARCH_FLAGS="-march=x86-64-v3"
+          ./build/01_quickstart_static
+          ./build/04_single_header_minimal
+          python3 scripts/build_release_assets.py --out-dir dist
+          cd dist && sha256sum -c SHA256SUMS
+
+      - name: Publish GitHub Release and upload assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          VER="${RELEASE_TAG#v}"
+          ASSETS=(
+            "dist/apex-search-${VER}-single-header.hpp"
+            "dist/apex-search-${VER}-linux-x86_64-sdk.tar.gz"
+            "dist/apex-search-${VER}-rust-crate.tar.gz"
+            "dist/apex-search-${VER}-web-demo.html"
+            "dist/SHA256SUMS"
+          )
+          if gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" \
+              --repo "${{ github.repository }}" \
+              --title "APEX-Search ${RELEASE_TAG} — Initial Production Release" \
+              --notes-file dist/RELEASE_NOTES.md
+            gh release upload "$RELEASE_TAG" "${ASSETS[@]}" \
+              --repo "${{ github.repository }}" \
+              --clobber
+          else
+            gh release create "$RELEASE_TAG" "${ASSETS[@]}" \
+              --repo "${{ github.repository }}" \
+              --verify-tag \
+              --title "APEX-Search ${RELEASE_TAG} — Initial Production Release" \
+              --notes-file dist/RELEASE_NOTES.md
+          fi

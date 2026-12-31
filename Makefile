@@ -1,6 +1,7 @@
-CXX      := g++
-CXXFLAGS := -std=c++20 -O3 -march=native -DNDEBUG -Wall -Wextra -pthread -Iinclude
-ASANFLAGS:= -std=c++20 -O2 -march=native -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -pthread -Iinclude
+CXX        := g++
+ARCH_FLAGS ?= -march=native
+CXXFLAGS   := -std=c++20 -O3 $(ARCH_FLAGS) -DNDEBUG -Wall -Wextra -pthread -Iinclude
+ASANFLAGS  := -std=c++20 -O2 $(ARCH_FLAGS) -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -pthread -Iinclude
 
 BUILD_DIR := build
 EXAMPLES  := $(BUILD_DIR)/01_quickstart_static \
@@ -43,7 +44,7 @@ $(BUILD_DIR)/03_dynamic_lsm_htap: examples/03_dynamic_lsm_htap.cpp include/apex/
 	$(CXX) $(CXXFLAGS) examples/03_dynamic_lsm_htap.cpp -o $@
 
 $(BUILD_DIR)/04_single_header_minimal: examples/04_single_header_minimal.cpp single_include/apex_search_all.hpp | $(BUILD_DIR)
-	$(CXX) -std=c++20 -O3 -march=native -DNDEBUG -Wall -Wextra -pthread -Isingle_include examples/04_single_header_minimal.cpp -o $@
+	$(CXX) -std=c++20 -O3 $(ARCH_FLAGS) -DNDEBUG -Wall -Wextra -pthread -Isingle_include examples/04_single_header_minimal.cpp -o $@
 
 examples: $(EXAMPLES)
 

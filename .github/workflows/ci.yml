@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build & verify C++20 Make suite, examples, and CLI demo
+        run: |
+          make all ARCH_FLAGS="-march=x86-64-v3"
+          make test ARCH_FLAGS="-march=x86-64-v3"
+          ./build/01_quickstart_static
+          ./build/02_hugepage_multithread
+          ./build/03_dynamic_lsm_htap
+          ./build/04_single_header_minimal
+          ./build/apex_cli_demo --dist Pareto --n 500000
+
+      - name: Verify CMake build, CTest, and package install
+        run: |
+          cmake -S . -B build_cmake -DCMAKE_BUILD_TYPE=Release -DAPEX_ENABLE_NATIVE_ARCH=OFF -DCMAKE_INSTALL_PREFIX=/tmp/apex_install
+          cmake --build build_cmake -j
+          ctest --test-dir build_cmake --output-on-failure
+          cmake --install build_cmake
+
+      - name: Verify Rust crate tests and examples
+        run: |
+          cd rust
+          cargo test --release
+          cargo run --release --example quickstart
+          cargo run --release --example dynamic_htap
