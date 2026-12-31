@@ -1,28 +1,18 @@
 <p align="center">
-  <img src="./assets/apex-icon.png" alt="APEX-Search Brand Icon" width="112" height="112" />
+  <img src="./screenshots/app-icon-rounded-512x512.png" alt="APEX-Search App Icon" width="112" height="112" />
 </p>
 
-<h1 align="center">APEX-Search <code>v1.0.0</code></h1>
+# APEX-Search `v1.0.0`
 
-<p align="center">
-  <strong>Adaptive Piecewise Entropy-Routed Vector Search &amp; 3-Tier Dynamic LSM Engine</strong><br/>
-  Zero-dependency C++20 header-only &amp; Rust 2021 library delivering 100% exact sorted search up to 15× faster than <code>std::lower_bound</code>.
-</p>
+**Adaptive Piecewise Entropy-Routed Vector Search & 3-Tier Dynamic LSM Engine** — Zero-dependency C++20 header-only & Rust 2021 library delivering 100% exact sorted search up to 15× faster than `std::lower_bound`.
 
-<p align="center">
-  <a href="https://github.com/MinaryHub/apex-search/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/version-1.0.0-0ea5e9.svg" alt="Version 1.0.0" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-10b981.svg" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/C%2B%2B-20%20Header--Only-00599C.svg" alt="C++20 Header-Only" />
-  <img src="https://img.shields.io/badge/Rust-2021%20Zero--Deps-dea584.svg" alt="Rust 2021" />
-  <img src="https://img.shields.io/badge/Hardware-AVX--512%20%2B%202MiB%20THP-f59e0b.svg" alt="AVX-512 + 2 MiB THP" />
-</p>
+[![Version](https://img.shields.io/badge/version-1.0.0-0ea5e9.svg)](https://github.com/MinaryHub/apex-search/releases/tag/v1.0.0)
+[![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](LICENSE)
+[![C++20](https://img.shields.io/badge/C%2B%2B-20%20Header--Only-00599C.svg)]()
+[![Rust 2021](https://img.shields.io/badge/Rust-2021%20Zero--Deps-dea584.svg)]()
+[![AVX-512 + THP](https://img.shields.io/badge/Hardware-AVX--512%20%2B%202MiB%20THP-f59e0b.svg)]()
 
-<p align="center">
-  <a href="./README.md">한국어 README</a> ·
-  <a href="./docs/EASY_GUIDE_KO.md">Easy Guide (KO)</a> ·
-  <a href="./docs/API_REFERENCE_KO.md">API Reference (KO)</a> ·
-  <a href="./docs/BENCHMARK_REPORT_KO.md">Xeon Benchmark Report (KO)</a>
-</p>
+[한국어 README](./README.md) · [Easy Guide (KO)](./docs/EASY_GUIDE_KO.md) · [API Reference (KO)](./docs/API_REFERENCE_KO.md) · [Xeon Benchmark Report (KO)](./docs/BENCHMARK_REPORT_KO.md)
 
 ---
 
@@ -79,6 +69,10 @@ target_link_libraries(my_app PRIVATE apex_search::apex_search)
 ```
 
 ### Rust 2021 Crate
+
+```bash
+cargo add --git https://github.com/MinaryHub/apex-search --tag v1.0.0 apex_search
+```
 
 ```toml
 [dependencies]

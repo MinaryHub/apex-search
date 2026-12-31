@@ -20,26 +20,26 @@ def build_offline_web_demo(dst: Path) -> None:
     icon_png_b64 = base64.b64encode((ROOT / "assets" / "apex-icon.png").read_bytes()).decode("ascii")
     icon_svg_b64 = base64.b64encode((ROOT / "assets" / "apex-icon.svg").read_bytes()).decode("ascii")
 
-    static_data = json.loads((ROOT / "results" / "benchmark_results.json").read_text("utf-8"))
-    ext_data = json.loads((ROOT / "results" / "benchmark_extensions.json").read_text("utf-8"))
-    bench_payload = json.dumps({"static": static_data, "extensions": ext_data}, separators=(",", ":"))
-
-    html = html.replace(
-        '<link rel="icon" type="image/svg+xml" href="/assets/apex-icon.svg" />',
-        f'<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,{icon_svg_b64}" />',
-    )
-    html = html.replace(
-        '<link rel="stylesheet" href="/styles.css" />',
-        f"<style>\n{css}\n</style>",
-    )
-    html = html.replace(
-        'src="/assets/apex-icon.png"',
-        f'src="data:image/png;base64,{icon_png_b64}"',
-    )
-    html = html.replace(
-        '<script src="/app.js"></script>',
-        f"<script>window.__APEX_BENCH_DATA__ = {bench_payload};</script>\n<script>\n{app_js}\n</script>",
-    )
+    for svg_ref in ('href="./apex-icon.svg"', 'href="/assets/apex-icon.svg"'):
+        html = html.replace(
+            f'<link rel="icon" type="image/svg+xml" {svg_ref} />',
+            f'<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,{icon_svg_b64}" />',
+        )
+    for css_ref in ('href="./styles.css"', 'href="/styles.css"'):
+        html = html.replace(
+            f'<link rel="stylesheet" {css_ref} />',
+            f"<style>\n{css}\n</style>",
+        )
+    for png_ref in ('src="./apex-icon.png"', 'src="/assets/apex-icon.png"'):
+        html = html.replace(
+            png_ref,
+            f'src="data:image/png;base64,{icon_png_b64}"',
+        )
+    for js_ref in ('src="./app.js"', 'src="/app.js"'):
+        html = html.replace(
+            f'<script {js_ref}></script>',
+            f"<script>\n{app_js}\n</script>",
+        )
     dst.write_text(html, encoding="utf-8")
 
 
@@ -71,6 +71,7 @@ def build_linux_sdk(dst: Path) -> None:
             "docs",
             "results",
             "assets",
+            "screenshots",
             "CMakeLists.txt",
             "Makefile",
             "README.md",

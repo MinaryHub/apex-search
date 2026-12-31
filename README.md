@@ -1,28 +1,19 @@
 <p align="center">
-  <img src="./assets/apex-icon.png" alt="APEX-Search 브랜드 아이콘" width="112" height="112" />
+  <img src="./screenshots/app-icon-rounded-512x512.png" alt="APEX-Search 앱 아이콘" width="112" height="112" />
 </p>
 
-<h1 align="center">APEX-Search <code>v1.0.0</code></h1>
+# APEX-Search `v1.0.0`
 
-<p align="center">
-  <strong>정렬된 대규모 데이터에서 오차 없이 100% 정확한 위치를 최대 15배 빠르게 찾고<br/>실시간 삽입·삭제까지 지원하는 차세대 다형성 라우팅 + AVX-512 벡터 탐색 엔진</strong>
-</p>
+**정렬된 대규모 데이터에서 오차 없이 100% 정확한 위치를 최대 15배 빠르게 찾고, 실시간 삽입·삭제까지 지원하는 차세대 다형성 라우팅 + AVX-512 벡터 탐색 엔진**
 
-<p align="center">
-  <a href="https://github.com/MinaryHub/apex-search/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/version-1.0.0-0ea5e9.svg" alt="Version 1.0.0" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-10b981.svg" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/C%2B%2B-20%20Header--Only-00599C.svg" alt="C++20 Header-Only" />
-  <img src="https://img.shields.io/badge/Rust-2021%20Zero--Deps-dea584.svg" alt="Rust 2021" />
-  <img src="https://img.shields.io/badge/Hardware-AVX--512%20%2B%202MiB%20THP-f59e0b.svg" alt="AVX-512 + 2 MiB THP" />
-  <img src="https://img.shields.io/badge/Exactness-100%25%20Parity-22c55e.svg" alt="100% Exact" />
-</p>
+[![Version](https://img.shields.io/badge/version-1.0.0-0ea5e9.svg)](https://github.com/MinaryHub/apex-search/releases/tag/v1.0.0)
+[![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](LICENSE)
+[![C++20](https://img.shields.io/badge/C%2B%2B-20%20Header--Only-00599C.svg)]()
+[![Rust 2021](https://img.shields.io/badge/Rust-2021%20Zero--Deps-dea584.svg)]()
+[![AVX-512 + THP](https://img.shields.io/badge/Hardware-AVX--512%20%2B%202MiB%20THP-f59e0b.svg)]()
+[![Exactness](https://img.shields.io/badge/Exactness-100%25%20Parity-22c55e.svg)]()
 
-<p align="center">
-  <a href="./README.en.md">English README</a> ·
-  <a href="./docs/EASY_GUIDE_KO.md">쉽게 이해하는 원리 가이드</a> ·
-  <a href="./docs/API_REFERENCE_KO.md">API 레퍼런스</a> ·
-  <a href="./docs/BENCHMARK_REPORT_KO.md">Xeon 실측 분석 리포트</a>
-</p>
+[English README](./README.en.md) · [쉽게 이해하는 원리 가이드](./docs/EASY_GUIDE_KO.md) · [API 레퍼런스](./docs/API_REFERENCE_KO.md) · [Xeon 실측 분석 리포트](./docs/BENCHMARK_REPORT_KO.md)
 
 ---
 
@@ -138,7 +129,11 @@ ctest --test-dir build_cmake --output-on-failure
 
 ### 방법 C — Rust 2021 크레이트 (의존성 0)
 
-`Cargo.toml`에 Git 의존성을 추가합니다:
+```bash
+cargo add --git https://github.com/MinaryHub/apex-search --tag v1.0.0 apex_search
+```
+
+또는 `Cargo.toml`에 직접 추가합니다:
 
 ```toml
 [dependencies]
