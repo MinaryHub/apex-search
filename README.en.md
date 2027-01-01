@@ -2,124 +2,104 @@
   <img src="./screenshots/app-icon-rounded-512x512.png" alt="APEX-Search App Icon" width="112" height="112" />
 </p>
 
-# APEX-Search `v1.0.0`
+# APEX-Search `v1.1.0`
 
-**Adaptive Piecewise Entropy-Routed Vector Search & 3-Tier Dynamic LSM Engine** — Zero-dependency C++20 header-only & Rust 2021 library delivering 100% exact sorted search up to 15× faster than `std::lower_bound`.
+**Adaptive Piecewise Entropy-Routed Vector Search & 3-Tier Dynamic LSM Engine** — Ready-to-use, zero-dependency drop-in libraries for **C++20 / C99, Rust, Java, C# (.NET 8+), and Python** delivering 100% exact sorted search up to 15× faster than `std::lower_bound`.
 
-[![Version](https://img.shields.io/badge/version-1.0.0-0ea5e9.svg)](https://github.com/MinaryHub/apex-search/releases/tag/v1.0.0)
+[![Version](https://img.shields.io/badge/version-1.1.0-0ea5e9.svg)](https://github.com/MinaryHub/apex-search/releases/tag/v1.1.0)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](LICENSE)
-[![C++20](https://img.shields.io/badge/C%2B%2B-20%20Header--Only-00599C.svg)]()
-[![Rust 2021](https://img.shields.io/badge/Rust-2021%20Zero--Deps-dea584.svg)]()
-[![AVX-512 + THP](https://img.shields.io/badge/Hardware-AVX--512%20%2B%202MiB%20THP-f59e0b.svg)]()
+[![C++20 / C99](https://img.shields.io/badge/C%2B%2B20%20%7C%20C99-.hpp%20%2F%20.so%20%2F%20.a-00599C.svg)](https://github.com/MinaryHub/apex-search/releases/tag/v1.1.0)
+[![Rust 2021](https://img.shields.io/badge/Rust-2021%20.crate-dea584.svg)](https://github.com/MinaryHub/apex-search/releases/tag/v1.1.0)
+[![Java 11+](https://img.shields.io/badge/Java-11%2B%20.jar%20(JNI)-ED8B00.svg)](https://github.com/MinaryHub/apex-search/releases/tag/v1.1.0)
+[![C# .NET 8+](https://img.shields.io/badge/C%23-.NET%208%2B%20.nupkg%20%2F%20.dll-512BD4.svg)](https://github.com/MinaryHub/apex-search/releases/tag/v1.1.0)
+[![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B%20.whl-3776AB.svg)](https://github.com/MinaryHub/apex-search/releases/tag/v1.1.0)
 
-[한국어 README](./README.md) · [Easy Guide (KO)](./docs/EASY_GUIDE_KO.md) · [API Reference (KO)](./docs/API_REFERENCE_KO.md) · [Xeon Benchmark Report (KO)](./docs/BENCHMARK_REPORT_KO.md)
-
----
-
-## Highlights (v1.0.0 — Gen-3 Architecture)
-
-1. **5-Mode Build-Time Cost-Selected Hardware Router**:
-   - `DIRECT_SIMD`: Zero-table AVX-512 scan for tiny segment counts (`S <= 32`).
-   - `FLAT_AFFINE`: Outlier-trimmed 128-bit `MULX` fixed-point radix router (3 cycles, branchless) with `>98%` 2-hop resolution.
-   - `FLAT_LOG`: 5-instruction branchless **Subnormal-Continuous Log-Mantissa Transform** (`_lzcnt_u64`) eliminating heavy-tail bucket collapse on `LogNormal` and `Pareto` workloads.
-   - **16-Way `QUANTILE_DIRECT` & `QUANTILE_ZOOM`**: 25.1 KiB L1-pinned `33 × 65 = 2,145`-cell AVX-512 splitter defeating multi-tenant composite dead-bits and adversarial piecewise polynomials.
-2. **Streaming Single-Pass Atomic-Step Exact PLA + Q63 `MULX` Predictor**:
-   - Exact 128-bit integer slope cones with zero IEEE-754 FP53 drift, guaranteeing 100% parity with `std::lower_bound` even across million-element duplicate plateaus (`uint64_t`, `int64_t`, `uint32_t`, `int32_t`, non-NaN `double`).
-3. **2 MiB Transparent HugePages (`MADV_HUGEPAGE`) + Adaptive AVX-512 Leaf Micro-Kernel (`W = 16/32/64`)**:
-   - `apex::HugePageBuffer<T>` (C++20) and `apex_search::HugePageVec` (Rust) boost L3/DRAM throughput by up to **+68%** while keeping auxiliary index memory at **0.31% (1.52 MB on a 488 MB DRAM array)**.
-4. **3-Stage Ring-Buffered MLP Batch Pipeline & Lock-Free Multi-Core Scaling**:
-   - Scales linearly across physical cores up to **119.21 Mops/s** on 4 Xeon cores (`L3_10M`).
-5. **3-Tier Algebraic Rank-Decomposed Dynamic LSM Index (`DynamicApexIndex`)**:
-   - Supports `insert`, `erase_one` (with L1d in-cache tombstone cancellation), exact dynamic rank `lower_bound` / `upper_bound` / `contains`, MLP `lower_bound_batch`, and `O(N)` 5-way HugePage `compact()`.
+[한국어 README](./README.md) · [Multi-Language Guide (KO)](./docs/MULTI_LANGUAGE_GUIDE_KO.md) · [Easy Guide (KO)](./docs/EASY_GUIDE_KO.md) · [API Reference (KO)](./docs/API_REFERENCE_KO.md) · [Xeon Benchmark Report (KO)](./docs/BENCHMARK_REPORT_KO.md)
 
 ---
 
-## Quick Installation
+## Drop-In Library Downloads (`v1.1.0`)
 
-### C++20 Single-Header Drop-In
+Download ready-to-use library files directly from [GitHub Release `v1.1.0`](https://github.com/MinaryHub/apex-search/releases/tag/v1.1.0):
 
-Copy [`single_include/apex_search_all.hpp`](./single_include/apex_search_all.hpp) into your project:
+| Language | Release Assets | Highlights |
+|---|---|---|
+| **C++20** | `apex-search-1.1.0-single-header.hpp` | Single-file drop-in header (`#include "apex_search_all.hpp"`), AVX-512 / AVX2 / ARM64 NEON |
+| **C99 / C++ SDK** | `apex-search-1.1.0-c-cpp-linux-x86_64.tar.gz` | `libapex_search.so`, `libapex_search.a`, `apex_search_c.h`, CMake, `pkg-config`, CLI binaries |
+| **Rust 2021** | `apex_search-1.1.0.crate` | Zero-dependency crate with automatic x86_64 runtime AVX-512 / AVX2 dispatch |
+| **Java 11+** | `apex-search-1.1.0.jar` · `apex-search-1.1.0-java-sdk.zip` | Bundled Linux x86_64 JNI `.so` + Pure Java 11+ cross-OS fallback + runnable CLI |
+| **C# / .NET 8+** | `MinaryHub.ApexSearch.1.1.0.nupkg` · `apex-search-1.1.0-csharp-dotnet.zip` | NuGet `.nupkg` & `.dll` + XML docs + native P/Invoke + Pure Managed .NET fallback |
+| **Python 3.9+** | `apex_search-1.1.0-py3-none-any.whl` · `apex-search-1.1.0-python-sdist.tar.gz` | Zero-dep PEP 427 Wheel with bundled `libapex_search.so` + Pure Python fallback |
 
+---
+
+## Quick Start in All 5 Languages
+
+### C++20 Single-Header & C99 ABI
 ```cpp
 #include "apex_search_all.hpp"
 
 auto hp = apex::HugePageBuffer<uint64_t>::from_vector(sorted_keys);
 apex::ApexIndex<uint64_t> idx(hp.span());
 size_t pos = idx.lower_bound(target);
-idx.lower_bound_batch(queries.data(), queries.size(), out.data());
+idx.upper_bound_batch(queries.data(), queries.size(), out.data());
 
 apex::DynamicApexIndex<uint64_t> dyn(sorted_keys);
 dyn.insert(42);
 dyn.erase_one(100);
 size_t dyn_rank = dyn.lower_bound(42);
-dyn.compact();
 ```
 
-### CMake (`FetchContent` or `find_package`)
-
-```cmake
-include(FetchContent)
-FetchContent_Declare(
-  apex_search
-  GIT_REPOSITORY https://github.com/MinaryHub/apex-search.git
-  GIT_TAG        v1.0.0
-)
-FetchContent_MakeAvailable(apex_search)
-target_link_libraries(my_app PRIVATE apex_search::apex_search)
-```
-
-### Rust 2021 Crate
-
+### Rust 2021
 ```bash
-cargo add --git https://github.com/MinaryHub/apex-search --tag v1.0.0 apex_search
+cargo add --git https://github.com/MinaryHub/apex-search --tag v1.1.0 apex_search
+```
+```rust
+use apex_search::{ApexIndex, HugePageVec};
+let keys = HugePageVec::from_slice(&[10, 20, 20, 35, 50]);
+let idx = ApexIndex::build(&keys);
+assert_eq!(idx.lower_bound(20), 1);
 ```
 
-```toml
-[dependencies]
-apex_search = { git = "https://github.com/MinaryHub/apex-search.git", tag = "v1.0.0" }
+### Java 11+
+```java
+try (ApexIndexLong idx = new ApexIndexLong(keys);
+     DynamicApexIndexLong dyn = new DynamicApexIndexLong(keys)) {
+    int pos = idx.lowerBound(20L);
+    dyn.insert(25L);
+    dyn.eraseOne(20L);
+}
+```
+
+### C# / .NET 8+
+```csharp
+using MinaryHub.ApexSearch;
+using var idx = new ApexIndexUInt64(keys);
+nuint pos = idx.LowerBound(20);
+using var dyn = new DynamicApexIndexUInt64(keys);
+dyn.Insert(25);
+```
+
+### Python 3.9+
+```bash
+pip install https://github.com/MinaryHub/apex-search/releases/download/v1.1.0/apex_search-1.1.0-py3-none-any.whl
+```
+```python
+from apex_search import ApexIndex, DynamicApexIndex
+with ApexIndex([10, 20, 20, 35, 50], dtype="uint64") as idx:
+    pos = idx.lower_bound(20)
 ```
 
 ---
 
-## Running Demos, Examples & Tests
+## Highlights (v1.1.0)
 
-```bash
-# Native CLI guided tour (router trace + live speed race + 3-tier dynamic LSM)
-make demo
-
-# Interactive web demo (http://127.0.0.1:8765)
-make all && python3 demo/server.py 8765
-
-# C++20 examples & verification
-make examples
-./build/01_quickstart_static
-./build/02_hugepage_multithread
-./build/03_dynamic_lsm_htap
-./build/04_single_header_minimal
-make test && make test_asan
-
-# CMake build & CTest
-cmake -S . -B build_cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build_cmake -j && ctest --test-dir build_cmake --output-on-failure
-
-# Rust tests & examples
-cd rust
-RUSTFLAGS="-C target-cpu=native" cargo test --release
-RUSTFLAGS="-C target-cpu=native" cargo run --release --example quickstart
-RUSTFLAGS="-C target-cpu=native" cargo run --release --example dynamic_htap
-```
-
----
-
-## Measured Performance (Intel Xeon Platinum 8581C, 4 Physical Cores)
-
-| Regime | Engine | Result | Speedup / Memory vs SOTA |
-|---|---|---|---|
-| **L2 200K** (`Uniform`, 1T) | **APEX-Search (C++)** | **100.21 Mops/s** (`9.98 ns/op`), `0.02 MB` | **9.5×** vs `std::lower_bound`, **4.1×** vs `PGMIndex` |
-| **L3 10M + THP** (`Uniform`, 1T) | **APEX-Search (C++)** | **37.85 Mops/s** (`26.4 ns/op`), `1.20 MB` | **+58.7%** vs 4KB, **1.29×** vs `STree`, **15.1×** vs `std` |
-| **L3 10M + THP** (`Uniform`, 4T) | **APEX-Search (C++)** | **119.21 Mops/s** Batch (`3.69×`), **54.88 Mops/s** Stream (`4.00×`) | **1.63×** vs `STree`, **3.58×** vs `PGM`, **12.4×** vs `std` |
-| **DRAM 64M (488 MB) + THP** | **APEX-Search (Rust)** | **18.26 Mops/s** (1T) / **52.79 Mops/s** (4T) | **1.52 MB (0.31%)** aux memory (**21.4×** smaller than `STree`) |
-| **Dynamic HTAP 90/10** (`N=2M→2.21M`) | **DynamicApexIndex (C++/Rust)** | **4.02 / 4.64 Mops/s** HTAP, **37.7 Mops/s** Batch, `17.7 MB` | **9.3×** Batch vs `DynamicBTree<64>`, **5.7×** less RAM vs `std::multiset` |
+1. **Multi-Architecture SIMD Kernels**: Native AVX-512, AVX2, and ARM64 NEON leaf kernels (`lower_bound` and `upper_bound` + `upper_bound_batch`), plus runtime x86_64 AVX-512/AVX2 auto-dispatch in Rust.
+2. **5-Mode Build-Time Cost-Selected Router**: `DIRECT_SIMD`, `FLAT_AFFINE`, `FLAT_LOG`, 16-way `QUANTILE_DIRECT`, and `QUANTILE_ZOOM`.
+3. **100% Exact Parity**: Atomic-Step Exact PLA + Q63 `MULX` predictor verified against `std::lower_bound` / `std::upper_bound`.
+4. **2 MiB Transparent HugePages & Lock-Free Scaling**: Up to **119.21 Mops/s** on 4 Xeon cores (`L3_10M`) with `0.31%` auxiliary memory on 488 MB DRAM arrays.
+5. **3-Tier Dynamic LSM (`DynamicApexIndex`)**: Real-time `insert`, `erase_one` (L1d tombstone cancellation), dynamic rank queries, and `O(N)` 5-way HugePage compaction across all 5 languages.
 
 ## License
 
-[MIT License](./LICENSE) © 2026 MinaryHub
+[MIT License](./LICENSE) © 2026–2027 MinaryHub

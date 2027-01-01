@@ -1,9 +1,13 @@
 #pragma once
 
 #define APEX_SEARCH_VERSION_MAJOR 1
-#define APEX_SEARCH_VERSION_MINOR 0
+#define APEX_SEARCH_VERSION_MINOR 1
 #define APEX_SEARCH_VERSION_PATCH 0
-#define APEX_SEARCH_VERSION "1.0.0"
+#define APEX_SEARCH_VERSION "1.1.0"
+
+// Plain `inline` lets -O3 inline hot helpers naturally while avoiding GCC 13
+// AVX-512 k-mask register-spill miscompilation under -fsanitize=undefined.
+#define APEX_ALWAYS_INLINE inline
 
 #include <algorithm>
 #include <bit>
@@ -22,6 +26,8 @@
 
 #if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
+#elif defined(__ARM_NEON) || defined(__aarch64__)
+#include <arm_neon.h>
 #endif
 
 #if defined(__linux__)
@@ -423,9 +429,9 @@ static inline uint32_t count_le_u64_64(const uint64_t* arr, uint64_t key) noexce
 }
 
 // One-shot leaf vector compare: count elements in ptr[0..W-1] strictly < key.
-// Supports W = 16, 32, or 64. Caller guarantees ptr + W <= data + N.
+// Supports W = 16, 32, or 64 with AVX-512, AVX2, ARM64 NEON, and portable fallback.
 template <typename T, uint32_t W>
-static inline uint32_t leaf_count_lt(const T* ptr, T key) noexcept {
+static APEX_ALWAYS_INLINE uint32_t leaf_count_lt(const T* ptr, T key) noexcept {
     static_assert(W == 16 || W == 32 || W == 64);
 #if defined(__AVX512F__) && defined(__AVX512VL__)
     if constexpr (std::is_same_v<T, uint64_t>) {
@@ -519,10 +525,190 @@ static inline uint32_t leaf_count_lt(const T* ptr, T key) noexcept {
             return popcnt32(static_cast<uint32_t>(mask));
         }
     } else
+#elif defined(__AVX2__)
+    if constexpr (std::is_same_v<T, uint64_t>) {
+        const __m256i sign = _mm256_set1_epi64x(static_cast<long long>(uint64_t{1} << 63));
+        const __m256i vk = _mm256_xor_si256(_mm256_set1_epi64x(static_cast<long long>(key)), sign);
+        uint32_t total = 0;
+        for (uint32_t i = 0; i < W; i += 4) {
+            __m256i v = _mm256_xor_si256(
+                _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr + i)), sign);
+            __m256i cmp = _mm256_cmpgt_epi64(vk, v);
+            total += popcnt32(static_cast<uint32_t>(_mm256_movemask_pd(_mm256_castsi256_pd(cmp))));
+        }
+        return total;
+    } else if constexpr (std::is_same_v<T, int64_t>) {
+        const __m256i vk = _mm256_set1_epi64x(static_cast<long long>(key));
+        uint32_t total = 0;
+        for (uint32_t i = 0; i < W; i += 4) {
+            __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr + i));
+            __m256i cmp = _mm256_cmpgt_epi64(vk, v);
+            total += popcnt32(static_cast<uint32_t>(_mm256_movemask_pd(_mm256_castsi256_pd(cmp))));
+        }
+        return total;
+    } else if constexpr (std::is_same_v<T, double>) {
+        const __m256d vk = _mm256_set1_pd(key);
+        uint32_t total = 0;
+        for (uint32_t i = 0; i < W; i += 4) {
+            __m256d cmp = _mm256_cmp_pd(_mm256_loadu_pd(ptr + i), vk, _CMP_LT_OQ);
+            total += popcnt32(static_cast<uint32_t>(_mm256_movemask_pd(cmp)));
+        }
+        return total;
+    } else
+#elif defined(__ARM_NEON) || defined(__aarch64__)
+    if constexpr (std::is_same_v<T, uint64_t>) {
+        const uint64x2_t vk = vdupq_n_u64(key);
+        uint64x2_t acc = vdupq_n_u64(0);
+        for (uint32_t i = 0; i < W; i += 2) {
+            acc = vsubq_u64(acc, vcltq_u64(vld1q_u64(ptr + i), vk));
+        }
+        return static_cast<uint32_t>(vgetq_lane_u64(acc, 0) + vgetq_lane_u64(acc, 1));
+    } else if constexpr (std::is_same_v<T, int64_t>) {
+        const int64x2_t vk = vdupq_n_s64(key);
+        uint64x2_t acc = vdupq_n_u64(0);
+        for (uint32_t i = 0; i < W; i += 2) {
+            acc = vsubq_u64(acc, vcltq_s64(vld1q_s64(ptr + i), vk));
+        }
+        return static_cast<uint32_t>(vgetq_lane_u64(acc, 0) + vgetq_lane_u64(acc, 1));
+    } else if constexpr (std::is_same_v<T, double>) {
+        const float64x2_t vk = vdupq_n_f64(key);
+        uint64x2_t acc = vdupq_n_u64(0);
+        for (uint32_t i = 0; i < W; i += 2) {
+            acc = vsubq_u64(acc, vcltq_f64(vld1q_f64(ptr + i), vk));
+        }
+        return static_cast<uint32_t>(vgetq_lane_u64(acc, 0) + vgetq_lane_u64(acc, 1));
+    } else
 #endif
     {
         uint32_t c = 0;
         for (uint32_t i = 0; i < W; ++i) c += static_cast<uint32_t>(ptr[i] < key);
+        return c;
+    }
+}
+
+// One-shot leaf vector compare: count elements in ptr[0..W-1] <= key (for upper_bound).
+template <typename T, uint32_t W>
+static APEX_ALWAYS_INLINE uint32_t leaf_count_le(const T* ptr, T key) noexcept {
+    static_assert(W == 16 || W == 32 || W == 64);
+#if defined(__AVX512F__) && defined(__AVX512VL__)
+    if constexpr (std::is_same_v<T, uint64_t>) {
+        __m512i vk = _mm512_set1_epi64(static_cast<long long>(key));
+        uint64_t m0 = static_cast<uint64_t>(_mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr), vk));
+        uint64_t m1 = static_cast<uint64_t>(_mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr + 8), vk));
+        uint64_t mask = m0 | (m1 << 8);
+        if constexpr (W >= 32) {
+            uint64_t m2 = static_cast<uint64_t>(_mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr + 16), vk));
+            uint64_t m3 = static_cast<uint64_t>(_mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr + 24), vk));
+            mask |= (m2 << 16) | (m3 << 24);
+        }
+        if constexpr (W == 64) {
+            uint64_t m4 = static_cast<uint64_t>(_mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr + 32), vk));
+            uint64_t m5 = static_cast<uint64_t>(_mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr + 40), vk));
+            uint64_t m6 = static_cast<uint64_t>(_mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr + 48), vk));
+            uint64_t m7 = static_cast<uint64_t>(_mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr + 56), vk));
+            mask |= (m4 << 32) | (m5 << 40) | (m6 << 48) | (m7 << 56);
+            return popcnt64(mask);
+        } else {
+            return popcnt32(static_cast<uint32_t>(mask));
+        }
+    } else if constexpr (std::is_same_v<T, int64_t>) {
+        __m512i vk = _mm512_set1_epi64(static_cast<long long>(key));
+        uint64_t m0 = static_cast<uint64_t>(_mm512_cmple_epi64_mask(_mm512_loadu_si512(ptr), vk));
+        uint64_t m1 = static_cast<uint64_t>(_mm512_cmple_epi64_mask(_mm512_loadu_si512(ptr + 8), vk));
+        uint64_t mask = m0 | (m1 << 8);
+        if constexpr (W >= 32) {
+            uint64_t m2 = static_cast<uint64_t>(_mm512_cmple_epi64_mask(_mm512_loadu_si512(ptr + 16), vk));
+            uint64_t m3 = static_cast<uint64_t>(_mm512_cmple_epi64_mask(_mm512_loadu_si512(ptr + 24), vk));
+            mask |= (m2 << 16) | (m3 << 24);
+        }
+        if constexpr (W == 64) {
+            uint64_t m4 = static_cast<uint64_t>(_mm512_cmple_epi64_mask(_mm512_loadu_si512(ptr + 32), vk));
+            uint64_t m5 = static_cast<uint64_t>(_mm512_cmple_epi64_mask(_mm512_loadu_si512(ptr + 40), vk));
+            uint64_t m6 = static_cast<uint64_t>(_mm512_cmple_epi64_mask(_mm512_loadu_si512(ptr + 48), vk));
+            uint64_t m7 = static_cast<uint64_t>(_mm512_cmple_epi64_mask(_mm512_loadu_si512(ptr + 56), vk));
+            mask |= (m4 << 32) | (m5 << 40) | (m6 << 48) | (m7 << 56);
+            return popcnt64(mask);
+        } else {
+            return popcnt32(static_cast<uint32_t>(mask));
+        }
+    } else if constexpr (std::is_same_v<T, double>) {
+        __m512d vk = _mm512_set1_pd(key);
+        uint64_t m0 = static_cast<uint64_t>(_mm512_cmp_pd_mask(_mm512_loadu_pd(ptr), vk, _CMP_LE_OQ));
+        uint64_t m1 = static_cast<uint64_t>(_mm512_cmp_pd_mask(_mm512_loadu_pd(ptr + 8), vk, _CMP_LE_OQ));
+        uint64_t mask = m0 | (m1 << 8);
+        if constexpr (W >= 32) {
+            uint64_t m2 = static_cast<uint64_t>(_mm512_cmp_pd_mask(_mm512_loadu_pd(ptr + 16), vk, _CMP_LE_OQ));
+            uint64_t m3 = static_cast<uint64_t>(_mm512_cmp_pd_mask(_mm512_loadu_pd(ptr + 24), vk, _CMP_LE_OQ));
+            mask |= (m2 << 16) | (m3 << 24);
+        }
+        if constexpr (W == 64) {
+            uint64_t m4 = static_cast<uint64_t>(_mm512_cmp_pd_mask(_mm512_loadu_pd(ptr + 32), vk, _CMP_LE_OQ));
+            uint64_t m5 = static_cast<uint64_t>(_mm512_cmp_pd_mask(_mm512_loadu_pd(ptr + 40), vk, _CMP_LE_OQ));
+            uint64_t m6 = static_cast<uint64_t>(_mm512_cmp_pd_mask(_mm512_loadu_pd(ptr + 48), vk, _CMP_LE_OQ));
+            uint64_t m7 = static_cast<uint64_t>(_mm512_cmp_pd_mask(_mm512_loadu_pd(ptr + 56), vk, _CMP_LE_OQ));
+            mask |= (m4 << 32) | (m5 << 40) | (m6 << 48) | (m7 << 56);
+            return popcnt64(mask);
+        } else {
+            return popcnt32(static_cast<uint32_t>(mask));
+        }
+    } else
+#elif defined(__AVX2__)
+    if constexpr (std::is_same_v<T, uint64_t>) {
+        const __m256i sign = _mm256_set1_epi64x(static_cast<long long>(uint64_t{1} << 63));
+        const __m256i vk = _mm256_xor_si256(_mm256_set1_epi64x(static_cast<long long>(key)), sign);
+        uint32_t gt_count = 0;
+        for (uint32_t i = 0; i < W; i += 4) {
+            __m256i v = _mm256_xor_si256(
+                _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr + i)), sign);
+            __m256i cmp = _mm256_cmpgt_epi64(v, vk);
+            gt_count += popcnt32(static_cast<uint32_t>(_mm256_movemask_pd(_mm256_castsi256_pd(cmp))));
+        }
+        return W - gt_count;
+    } else if constexpr (std::is_same_v<T, int64_t>) {
+        const __m256i vk = _mm256_set1_epi64x(static_cast<long long>(key));
+        uint32_t gt_count = 0;
+        for (uint32_t i = 0; i < W; i += 4) {
+            __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(ptr + i));
+            __m256i cmp = _mm256_cmpgt_epi64(v, vk);
+            gt_count += popcnt32(static_cast<uint32_t>(_mm256_movemask_pd(_mm256_castsi256_pd(cmp))));
+        }
+        return W - gt_count;
+    } else if constexpr (std::is_same_v<T, double>) {
+        const __m256d vk = _mm256_set1_pd(key);
+        uint32_t total = 0;
+        for (uint32_t i = 0; i < W; i += 4) {
+            __m256d cmp = _mm256_cmp_pd(_mm256_loadu_pd(ptr + i), vk, _CMP_LE_OQ);
+            total += popcnt32(static_cast<uint32_t>(_mm256_movemask_pd(cmp)));
+        }
+        return total;
+    } else
+#elif defined(__ARM_NEON) || defined(__aarch64__)
+    if constexpr (std::is_same_v<T, uint64_t>) {
+        const uint64x2_t vk = vdupq_n_u64(key);
+        uint64x2_t acc = vdupq_n_u64(0);
+        for (uint32_t i = 0; i < W; i += 2) {
+            acc = vsubq_u64(acc, vcleq_u64(vld1q_u64(ptr + i), vk));
+        }
+        return static_cast<uint32_t>(vgetq_lane_u64(acc, 0) + vgetq_lane_u64(acc, 1));
+    } else if constexpr (std::is_same_v<T, int64_t>) {
+        const int64x2_t vk = vdupq_n_s64(key);
+        uint64x2_t acc = vdupq_n_u64(0);
+        for (uint32_t i = 0; i < W; i += 2) {
+            acc = vsubq_u64(acc, vcleq_s64(vld1q_s64(ptr + i), vk));
+        }
+        return static_cast<uint32_t>(vgetq_lane_u64(acc, 0) + vgetq_lane_u64(acc, 1));
+    } else if constexpr (std::is_same_v<T, double>) {
+        const float64x2_t vk = vdupq_n_f64(key);
+        uint64x2_t acc = vdupq_n_u64(0);
+        for (uint32_t i = 0; i < W; i += 2) {
+            acc = vsubq_u64(acc, vcleq_f64(vld1q_f64(ptr + i), vk));
+        }
+        return static_cast<uint32_t>(vgetq_lane_u64(acc, 0) + vgetq_lane_u64(acc, 1));
+    } else
+#endif
+    {
+        uint32_t c = 0;
+        for (uint32_t i = 0; i < W; ++i) c += static_cast<uint32_t>(ptr[i] <= key);
         return c;
     }
 }
@@ -718,7 +904,7 @@ public:
     }
 
     // ------------------------------------------------------------------------
-    // Single-Query upper_bound
+    // Single-Query Vectorized upper_bound
     // ------------------------------------------------------------------------
     [[nodiscard]] inline size_t upper_bound(T key) const noexcept {
         if (__builtin_expect(n_ == 0, 0)) return 0;
@@ -736,7 +922,15 @@ public:
         ck = (ck > max_key_u64_) ? max_key_u64_ : ck;
 
         const size_t L = route_and_predict_single(ck);
-        return L + static_cast<size_t>(leaf_count_le_u64(L, u));
+        uint32_t off;
+        if (__builtin_expect(window_size_ == 32u, 1)) {
+            off = detail::leaf_count_le<T, 32>(data_ + L, key);
+        } else if (window_size_ == 64u) {
+            off = detail::leaf_count_le<T, 64>(data_ + L, key);
+        } else {
+            off = detail::leaf_count_le<T, 16>(data_ + L, key);
+        }
+        return L + static_cast<size_t>(off);
     }
 
     [[nodiscard]] inline bool contains(T key) const noexcept {
@@ -761,6 +955,10 @@ public:
         } else {
             dispatch_batch<16>(keys, count, out);
         }
+    }
+
+    void upper_bound_batch(const T* keys, size_t count, size_t* out) const noexcept {
+        for (size_t i = 0; i < count; ++i) out[i] = upper_bound(keys[i]);
     }
 
     // ------------------------------------------------------------------------
@@ -1391,8 +1589,8 @@ private:
             affine_lo_ = best_aff_lo;
             affine_span_ = best_aff_span;
             affine_mul_ = best_aff_mul;
-            router_.allocate(affine_tbl.size());
-            std::memcpy(router_.data(), affine_tbl.data(), affine_tbl.size() * sizeof(uint32_t));
+            router_.allocate(affine_tbl.size(), false);
+            std::copy_n(affine_tbl.data(), affine_tbl.size(), router_.data());
             router_mode_ = RouterMode::FLAT_AFFINE;
             return;
         }
@@ -1409,8 +1607,8 @@ private:
 
         if (force_mode == RouterMode::FLAT_LOG) {
             log_m_bits_ = m_bits;
-            router_.allocate(log_tbl.size());
-            std::memcpy(router_.data(), log_tbl.data(), log_tbl.size() * sizeof(uint32_t));
+            router_.allocate(log_tbl.size(), false);
+            std::copy_n(log_tbl.data(), log_tbl.size(), router_.data());
             router_mode_ = RouterMode::FLAT_LOG;
             return;
         }
@@ -1422,13 +1620,13 @@ private:
                 affine_lo_ = best_aff_lo;
                 affine_span_ = best_aff_span;
                 affine_mul_ = best_aff_mul;
-                router_.allocate(affine_tbl.size());
-                std::memcpy(router_.data(), affine_tbl.data(), affine_tbl.size() * sizeof(uint32_t));
+                router_.allocate(affine_tbl.size(), false);
+                std::copy_n(affine_tbl.data(), affine_tbl.size(), router_.data());
                 router_mode_ = RouterMode::FLAT_AFFINE;
             } else {
                 log_m_bits_ = m_bits;
-                router_.allocate(log_tbl.size());
-                std::memcpy(router_.data(), log_tbl.data(), log_tbl.size() * sizeof(uint32_t));
+                router_.allocate(log_tbl.size(), false);
+                std::copy_n(log_tbl.data(), log_tbl.size(), router_.data());
                 router_mode_ = RouterMode::FLAT_LOG;
             }
             return;
@@ -1447,7 +1645,7 @@ private:
     // ------------------------------------------------------------------------
     // Runtime Routing, Fused Segment Resolution & Leaf Prediction
     // ------------------------------------------------------------------------
-    [[nodiscard]] inline uint32_t resolve_direct_simd(uint64_t ck) const noexcept {
+    [[nodiscard]] APEX_ALWAYS_INLINE uint32_t resolve_direct_simd(uint64_t ck) const noexcept {
         const uint64_t* sk = seg_keys_.data();
         const uint32_t rem = num_segments_ - 1u;
         if (rem <= 8u) {
@@ -1466,7 +1664,7 @@ private:
         return total;
     }
 
-    inline void route_bracket_affine(
+    APEX_ALWAYS_INLINE void route_bracket_affine(
         uint64_t ck, uint32_t& s_lo, uint32_t& s_hi) const noexcept {
         const uint32_t b = map_affine(ck, affine_lo_, affine_span_, affine_mul_);
         const uint32_t* rt = router_.data();
@@ -1474,7 +1672,7 @@ private:
         s_hi = rt[b + 1u];
     }
 
-    inline void route_bracket_log(
+    APEX_ALWAYS_INLINE void route_bracket_log(
         uint64_t ck, uint32_t& s_lo, uint32_t& s_hi) const noexcept {
         const uint32_t b = map_log(ck, min_key_u64_, log_m_bits_);
         const uint32_t* rt = router_.data();
@@ -1482,7 +1680,7 @@ private:
         s_hi = rt[b + 1u];
     }
 
-    inline void route_bracket_quantile_direct(
+    APEX_ALWAYS_INLINE void route_bracket_quantile_direct(
         uint64_t ck, uint32_t& s_lo, uint32_t& s_hi) const noexcept {
         const uint32_t g = detail::count_le_u64_32(q_root_.data(), ck);
         const uint32_t sub = detail::count_le_u64_64(q_l1_.data() + g * 64u, ck);
@@ -1492,7 +1690,7 @@ private:
         s_hi = cs[c + 1u] - 1u;
     }
 
-    inline void route_bracket_quantile_zoom(
+    APEX_ALWAYS_INLINE void route_bracket_quantile_zoom(
         uint64_t ck, uint32_t& s_lo, uint32_t& s_hi) const noexcept {
         const uint32_t g = detail::count_le_u64_32(q_root_.data(), ck);
         const uint32_t sub = detail::count_le_u64_64(q_l1_.data() + g * 64u, ck);
@@ -1503,7 +1701,7 @@ private:
         s_hi = rt[lb + 1u];
     }
 
-    [[nodiscard]] inline uint32_t refine_segment_multi(
+    [[nodiscard]] APEX_ALWAYS_INLINE uint32_t refine_segment_multi(
         uint64_t ck, uint32_t s_lo, uint32_t count) const noexcept {
         const uint64_t* sk = seg_keys_.data();
         if (__builtin_expect(count <= 8u, 1)) {
@@ -1523,7 +1721,7 @@ private:
         return lo + detail::count_le_u64_up_to_16(sk + lo + 1u, len, ck);
     }
 
-    [[nodiscard]] inline size_t predict_from_segment(
+    [[nodiscard]] APEX_ALWAYS_INLINE size_t predict_from_segment(
         const Segment* sp, uint64_t ck) const noexcept {
         const uint64_t dx = ck - sp->key;
         const uint64_t dy = static_cast<uint64_t>(
@@ -1536,7 +1734,7 @@ private:
     }
 
     // Fused 2-hop resolution: count <= 1 resolves directly on segs_[s_lo] without touching seg_keys_!
-    [[nodiscard]] inline size_t resolve_and_predict(
+    [[nodiscard]] APEX_ALWAYS_INLINE size_t resolve_and_predict(
         uint64_t ck, uint32_t s_lo, uint32_t s_hi) const noexcept {
         const uint32_t count = s_hi - s_lo;
         const Segment* sp;
@@ -1551,7 +1749,7 @@ private:
         return predict_from_segment(sp, ck);
     }
 
-    [[nodiscard]] inline size_t route_and_predict_single(uint64_t ck) const noexcept {
+    [[nodiscard]] APEX_ALWAYS_INLINE size_t route_and_predict_single(uint64_t ck) const noexcept {
         uint32_t s_lo, s_hi;
         if (__builtin_expect(router_mode_ == RouterMode::FLAT_AFFINE, 1)) {
             route_bracket_affine(ck, s_lo, s_hi);

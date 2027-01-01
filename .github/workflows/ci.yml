@@ -15,14 +15,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build & verify C++20 Make suite, examples, and CLI demo
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Build & verify C++20 / C99 Make suite, examples, and CLI demo
         run: |
-          make all ARCH_FLAGS="-march=x86-64-v3"
+          make all c_lib ARCH_FLAGS="-march=x86-64-v3"
           make test ARCH_FLAGS="-march=x86-64-v3"
           ./build/01_quickstart_static
           ./build/02_hugepage_multithread
           ./build/03_dynamic_lsm_htap
           ./build/04_single_header_minimal
+          ./build/05_c_abi_example
           ./build/apex_cli_demo --dist Pareto --n 500000
 
       - name: Verify CMake build, CTest, and package install
@@ -32,9 +38,31 @@ jobs:
           ctest --test-dir build_cmake --output-on-failure
           cmake --install build_cmake
 
-      - name: Verify Rust crate tests and examples
+      - name: Verify Rust crate tests, examples, and cargo package
         run: |
           cd rust
           cargo test --release
           cargo run --release --example quickstart
           cargo run --release --example dynamic_htap
+          cargo package --allow-dirty --no-verify
+
+      - name: Build & verify Java 11+ JAR (JNI + Pure Java)
+        run: |
+          ARCH_FLAGS="-march=x86-64-v3" bash scripts/build_java.sh
+
+      - name: Build & verify C# .NET 8+ NuGet & DLL (P/Invoke + Pure Managed)
+        run: |
+          bash scripts/build_csharp.sh
+
+      - name: Verify Python package & self-contained wheel
+        run: |
+          PYTHONPATH=python python3 -m unittest discover -s python/tests -v
+          PYTHONPATH=python python3 -m apex_search
+          PYTHONPATH=python python3 python/examples/quickstart.py
+          python3 scripts/build_release_assets.py --out-dir dist
+          (cd dist && sha256sum -c SHA256SUMS)
+          VER="$(tr -d '[:space:]' < VERSION)"
+          python3 -m venv /tmp/apex_ci_venv
+          /tmp/apex_ci_venv/bin/pip install --no-index --no-deps "dist/apex_search-${VER}-py3-none-any.whl"
+          (cd /tmp && /tmp/apex_ci_venv/bin/python -m apex_search)
+          (cd /tmp && /tmp/apex_ci_venv/bin/python "$GITHUB_WORKSPACE/python/tests/test_apex_search.py")

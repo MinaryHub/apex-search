@@ -10,10 +10,20 @@ dist/
 # Rust build artifacts
 rust/target/
 
-# Python caches
+# Java build artifacts
+java/target/
+
+# C# / .NET build artifacts
+csharp/**/bin/
+csharp/**/obj/
+
+# Python caches & packaging
 __pycache__/
 *.pyc
 .pytest_cache/
+*.egg-info/
+.venv/
+python/apex_search/_lib/
 
 # OS / Editor files
 .DS_Store

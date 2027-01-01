@@ -3,6 +3,31 @@
 All notable changes to **APEX-Search** will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2027-01-01
+
+### Added — Multi-Language Drop-In Libraries (C++/C99, Rust, Java, C#, Python) & Multi-SIMD Core
+
+- **C++20 Core & Stable C99 FFI Shared/Static Library (`libapex_search.so` / `libapex_search.a`)**:
+  - Added **AVX2** (`_mm256_cmpgt_epi64` / `_mm256_movemask_pd`) and **ARM64 NEON** (`vcleq_u64` / `vcltq_u64`) SIMD leaf kernels alongside AVX-512 in `leaf_count_lt` and `leaf_count_le`.
+  - Vectorized `upper_bound` with dedicated `leaf_count_le` and added `upper_bound_batch` across C++, C99, Rust, Java, C#, and Python APIs.
+  - Added `APEX_ALWAYS_INLINE` on hot routing/prediction helpers and eliminated GCC 13 `-Warray-bounds` warnings (`-Wall -Wextra -Werror` clean).
+  - Created stable C99 FFI ABI (`include/apex/apex_search_c.h`, `src/apex_search_c.cpp`, `examples/05_c_abi_example.c`) exposing static `u64`/`i64`/`f64` and dynamic `u64`/`i64` indexes with CMake targets and `pkg-config` (`apex_search.pc`).
+  - Regenerated single-header drop-in `single_include/apex_search_all.hpp` (`v1.1.0`).
+- **Rust 2021 Crate (`apex_search-1.1.0.crate`)**:
+  - Added automatic x86_64 runtime SIMD auto-dispatch (`is_x86_feature_detected!` for `avx512f+avx512vl` and `avx2`) so plain `cargo build --release` gets SIMD acceleration without custom `RUSTFLAGS`.
+  - Added `upper_bound_batch` and official `.crate` packaging.
+- **Java 11+ Self-Contained JAR (`apex-search-1.1.0.jar` & `apex-search-1.1.0-java-sdk.zip`)**:
+  - Added `io.minaryhub.apexsearch.{ApexIndexLong, ApexIndexDouble, DynamicApexIndexLong, ApexDemoCli}` with bundled `META-INF/native/linux-x86_64/libapex_search_jni.so` JNI acceleration (`28.54 Mops/s` batch) and zero-dependency Pure Java 11+ cross-OS fallback.
+- **C# / .NET 8+ NuGet & DLL (`MinaryHub.ApexSearch.1.1.0.nupkg` & `apex-search-1.1.0-csharp-dotnet.zip`)**:
+  - Added `MinaryHub.ApexSearch` (`ApexIndexUInt64`, `ApexIndexInt64`, `ApexIndexDouble`, `DynamicApexIndexUInt64`, `DynamicApexIndexInt64`) with bundled `runtimes/linux-x64/native/libapex_search.so` P/Invoke (`25.50 Mops/s` batch), XML docs, and Pure Managed .NET fallback.
+- **Python 3.9+ PEP 427 Wheel & sdist (`apex_search-1.1.0-py3-none-any.whl` & `apex-search-1.1.0-python-sdist.tar.gz`)**:
+  - Added zero-dependency `apex_search` package (`ApexIndex`, `DynamicApexIndex`, `is_native_available`, `python -m apex_search`) with bundled `apex_search/_lib/libapex_search.so` `ctypes` acceleration (`5.91 Mops/s` batch) and Pure Python fallback.
+- **Documentation & Automation**:
+  - Added [`docs/MULTI_LANGUAGE_GUIDE_KO.md`](./docs/MULTI_LANGUAGE_GUIDE_KO.md) with 5-language download table, quickstart snippets, and cross-language API matrix.
+  - Upgraded `scripts/build_release_assets.py`, `.github/workflows/ci.yml`, and `.github/workflows/release.yml` to verify and publish all 11 release assets automatically.
+
+---
+
 ## [1.0.0] - 2026-12-31
 
 ### Added — Initial Production Release (Gen-3 Architecture)

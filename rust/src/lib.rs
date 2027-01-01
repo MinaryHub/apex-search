@@ -1,16 +1,16 @@
-//! # APEX-Search v1.0.0 (Gen-3 Rust Native Engine)
+//! # APEX-Search v1.1.0 (Gen-3 Rust Native Engine)
 //!
 //! Adaptive Piecewise Entropy-Routed Vector Search (`ApexIndex` & `dynamic::DynamicApexIndex`):
 //! - Polymorphic build-time cost-selected hardware router (`DIRECT_SIMD`, `FLAT_AFFINE`,
 //!   `FLAT_LOG`, 16-way `QUANTILE_DIRECT` 25.1 KiB L1-pinned zero-indirection, and `QUANTILE_ZOOM`)
 //! - Streaming single-pass Atomic-Step Shrinking-Cone Exact PLA with Q63 `u128` fixed-point `MULX`
 //! - Fused 32-byte cache-line-paired `Segment` + 2-hop fast path (`count <= 1`)
-//! - Adaptive `W = 16 / 32 / 64` one-shot AVX-512 leaf vector micro-kernels
+//! - Adaptive `W = 16 / 32 / 64` one-shot AVX-512 / AVX2 runtime-dispatched leaf micro-kernels
 //! - 2 MiB Transparent HugePage `HugePageVec` & 3-stage ring-buffered MLP batch pipeline
 
 #![allow(clippy::needless_range_loop)]
 
-pub const VERSION: &str = "1.0.0";
+pub const VERSION: &str = "1.1.0";
 
 pub mod dynamic;
 
@@ -323,48 +323,135 @@ fn prefetch_t0<T>(ptr: *const T) {
     }
 }
 
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f,avx512vl")]
+unsafe fn avx512_count_le_up_to_8(ptr: *const u64, count: u32, key: u64) -> u32 {
+    let vk = _mm512_set1_epi64(key as i64);
+    let km: u8 = if count >= 8 { 0xFF } else { ((1u32 << count) - 1) as u8 };
+    let vs = _mm512_loadu_si512(ptr as *const __m512i);
+    let le = _mm512_mask_cmple_epu64_mask(km, vs, vk);
+    (le as u32).count_ones()
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f,avx512vl")]
+unsafe fn avx512_count_le_up_to_16(ptr: *const u64, count: u32, key: u64) -> u32 {
+    let vk = _mm512_set1_epi64(key as i64);
+    let m16: u32 = if count >= 16 { 0xFFFF } else { (1u32 << count) - 1 };
+    let km0 = (m16 & 0xFF) as u8;
+    let km1 = (m16 >> 8) as u8;
+    let v0 = _mm512_loadu_si512(ptr as *const __m512i);
+    let v1 = _mm512_loadu_si512(ptr.add(8) as *const __m512i);
+    let le0 = _mm512_mask_cmple_epu64_mask(km0, v0, vk) as u32;
+    let le1 = _mm512_mask_cmple_epu64_mask(km1, v1, vk) as u32;
+    (le0 | (le1 << 8)).count_ones()
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f,avx512vl")]
+unsafe fn avx512_count_le_32(ptr: *const u64, key: u64) -> u32 {
+    let vk = _mm512_set1_epi64(key as i64);
+    let m0 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr as *const __m512i), vk) as u32;
+    let m1 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr.add(8) as *const __m512i), vk) as u32;
+    let m2 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr.add(16) as *const __m512i), vk) as u32;
+    let m3 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr.add(24) as *const __m512i), vk) as u32;
+    (m0 | (m1 << 8) | (m2 << 16) | (m3 << 24)).count_ones()
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f,avx512vl")]
+unsafe fn avx512_count_le_64(ptr: *const u64, key: u64) -> u32 {
+    let vk = _mm512_set1_epi64(key as i64);
+    let m0 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr as *const __m512i), vk) as u64;
+    let m1 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr.add(8) as *const __m512i), vk) as u64;
+    let m2 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr.add(16) as *const __m512i), vk) as u64;
+    let m3 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr.add(24) as *const __m512i), vk) as u64;
+    let m4 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr.add(32) as *const __m512i), vk) as u64;
+    let m5 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr.add(40) as *const __m512i), vk) as u64;
+    let m6 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr.add(48) as *const __m512i), vk) as u64;
+    let m7 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr.add(56) as *const __m512i), vk) as u64;
+    (m0 | (m1 << 8) | (m2 << 16) | (m3 << 24) | (m4 << 32) | (m5 << 40) | (m6 << 48) | (m7 << 56)).count_ones()
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f,avx512vl")]
+unsafe fn avx512_leaf_lt_16(ptr: *const u64, key: u64) -> u32 {
+    let vk = _mm512_set1_epi64(key as i64);
+    let m0 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr as *const __m512i), vk) as u32;
+    let m1 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr.add(8) as *const __m512i), vk) as u32;
+    (m0 | (m1 << 8)).count_ones()
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f,avx512vl")]
+unsafe fn avx512_leaf_lt_32(ptr: *const u64, key: u64) -> u32 {
+    let vk = _mm512_set1_epi64(key as i64);
+    let m0 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr as *const __m512i), vk) as u32;
+    let m1 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr.add(8) as *const __m512i), vk) as u32;
+    let m2 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr.add(16) as *const __m512i), vk) as u32;
+    let m3 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr.add(24) as *const __m512i), vk) as u32;
+    (m0 | (m1 << 8) | (m2 << 16) | (m3 << 24)).count_ones()
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx512f,avx512vl")]
+unsafe fn avx512_leaf_lt_64(ptr: *const u64, key: u64) -> u32 {
+    let vk = _mm512_set1_epi64(key as i64);
+    let m0 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr as *const __m512i), vk) as u64;
+    let m1 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr.add(8) as *const __m512i), vk) as u64;
+    let m2 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr.add(16) as *const __m512i), vk) as u64;
+    let m3 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr.add(24) as *const __m512i), vk) as u64;
+    let m4 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr.add(32) as *const __m512i), vk) as u64;
+    let m5 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr.add(40) as *const __m512i), vk) as u64;
+    let m6 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr.add(48) as *const __m512i), vk) as u64;
+    let m7 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr.add(56) as *const __m512i), vk) as u64;
+    (m0 | (m1 << 8) | (m2 << 16) | (m3 << 24) | (m4 << 32) | (m5 << 40) | (m6 << 48) | (m7 << 56)).count_ones()
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn avx2_leaf_lt<const W: usize>(ptr: *const u64, key: u64) -> u32 {
+    let sign = _mm256_set1_epi64x(i64::MIN);
+    let vk = _mm256_xor_si256(_mm256_set1_epi64x(key as i64), sign);
+    let mut total = 0u32;
+    let mut i = 0usize;
+    while i < W {
+        let v = _mm256_xor_si256(_mm256_loadu_si256(ptr.add(i) as *const __m256i), sign);
+        let cmp = _mm256_cmpgt_epi64(vk, v);
+        total += (_mm256_movemask_pd(_mm256_castsi256_pd(cmp)) as u32).count_ones();
+        i += 4;
+    }
+    total
+}
+
 #[inline(always)]
 unsafe fn count_le_u64_up_to_8(ptr: *const u64, count: u32, key: u64) -> u32 {
-    #[cfg(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512vl"))]
+    #[cfg(target_arch = "x86_64")]
     {
-        let vk = _mm512_set1_epi64(key as i64);
-        let km: u8 = if count >= 8 { 0xFF } else { ((1u32 << count) - 1) as u8 };
-        let vs = _mm512_loadu_si512(ptr as *const __m512i);
-        let le = _mm512_mask_cmple_epu64_mask(km, vs, vk);
-        (le as u32).count_ones()
-    }
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512vl")))]
-    {
-        let mut c = 0u32;
-        for i in 0..count as usize {
-            c += (*ptr.add(i) <= key) as u32;
+        if std::arch::is_x86_feature_detected!("avx512f") && std::arch::is_x86_feature_detected!("avx512vl") {
+            return avx512_count_le_up_to_8(ptr, count, key);
         }
-        c
     }
+    let mut c = 0u32;
+    for i in 0..count as usize {
+        c += (*ptr.add(i) <= key) as u32;
+    }
+    c
 }
 
 #[inline(always)]
 unsafe fn count_le_u64_up_to_16(ptr: *const u64, count: u32, key: u64) -> u32 {
-    #[cfg(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512vl"))]
+    #[cfg(target_arch = "x86_64")]
     {
-        let vk = _mm512_set1_epi64(key as i64);
-        let m16: u32 = if count >= 16 { 0xFFFF } else { (1u32 << count) - 1 };
-        let km0 = (m16 & 0xFF) as u8;
-        let km1 = (m16 >> 8) as u8;
-        let v0 = _mm512_loadu_si512(ptr as *const __m512i);
-        let v1 = _mm512_loadu_si512(ptr.add(8) as *const __m512i);
-        let le0 = _mm512_mask_cmple_epu64_mask(km0, v0, vk) as u32;
-        let le1 = _mm512_mask_cmple_epu64_mask(km1, v1, vk) as u32;
-        (le0 | (le1 << 8)).count_ones()
-    }
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512vl")))]
-    {
-        let mut c = 0u32;
-        for i in 0..count as usize {
-            c += (*ptr.add(i) <= key) as u32;
+        if std::arch::is_x86_feature_detected!("avx512f") && std::arch::is_x86_feature_detected!("avx512vl") {
+            return avx512_count_le_up_to_16(ptr, count, key);
         }
-        c
     }
+    let mut c = 0u32;
+    for i in 0..count as usize {
+        c += (*ptr.add(i) <= key) as u32;
+    }
+    c
 }
 
 #[inline(always)]
@@ -374,113 +461,86 @@ pub(crate) unsafe fn count_lt_u64_64(ptr: *const u64, key: u64) -> u32 {
 
 #[inline(always)]
 unsafe fn count_le_u64_32(ptr: *const u64, key: u64) -> u32 {
-    #[cfg(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512vl"))]
+    #[cfg(target_arch = "x86_64")]
     {
-        let vk = _mm512_set1_epi64(key as i64);
-        let m0 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr as *const __m512i), vk) as u32;
-        let m1 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr.add(8) as *const __m512i), vk) as u32;
-        let m2 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr.add(16) as *const __m512i), vk) as u32;
-        let m3 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr.add(24) as *const __m512i), vk) as u32;
-        (m0 | (m1 << 8) | (m2 << 16) | (m3 << 24)).count_ones()
-    }
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512vl")))]
-    {
-        let mut c = 0u32;
-        for i in 0..32 {
-            c += (*ptr.add(i) <= key) as u32;
+        if std::arch::is_x86_feature_detected!("avx512f") && std::arch::is_x86_feature_detected!("avx512vl") {
+            return avx512_count_le_32(ptr, key);
         }
-        c
     }
+    let mut c = 0u32;
+    for i in 0..32 {
+        c += (*ptr.add(i) <= key) as u32;
+    }
+    c
 }
 
 #[inline(always)]
 unsafe fn count_le_u64_64(ptr: *const u64, key: u64) -> u32 {
-    #[cfg(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512vl"))]
+    #[cfg(target_arch = "x86_64")]
     {
-        let vk = _mm512_set1_epi64(key as i64);
-        let m0 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr as *const __m512i), vk) as u64;
-        let m1 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr.add(8) as *const __m512i), vk) as u64;
-        let m2 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr.add(16) as *const __m512i), vk) as u64;
-        let m3 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr.add(24) as *const __m512i), vk) as u64;
-        let m4 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr.add(32) as *const __m512i), vk) as u64;
-        let m5 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr.add(40) as *const __m512i), vk) as u64;
-        let m6 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr.add(48) as *const __m512i), vk) as u64;
-        let m7 = _mm512_cmple_epu64_mask(_mm512_loadu_si512(ptr.add(56) as *const __m512i), vk) as u64;
-        (m0 | (m1 << 8) | (m2 << 16) | (m3 << 24) | (m4 << 32) | (m5 << 40) | (m6 << 48) | (m7 << 56)).count_ones()
-    }
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512vl")))]
-    {
-        let mut c = 0u32;
-        for i in 0..64 {
-            c += (*ptr.add(i) <= key) as u32;
+        if std::arch::is_x86_feature_detected!("avx512f") && std::arch::is_x86_feature_detected!("avx512vl") {
+            return avx512_count_le_64(ptr, key);
         }
-        c
     }
+    let mut c = 0u32;
+    for i in 0..64 {
+        c += (*ptr.add(i) <= key) as u32;
+    }
+    c
 }
 
 #[inline(always)]
 unsafe fn leaf_count_lt_16(ptr: *const u64, key: u64) -> u32 {
-    #[cfg(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512vl"))]
+    #[cfg(target_arch = "x86_64")]
     {
-        let vk = _mm512_set1_epi64(key as i64);
-        let m0 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr as *const __m512i), vk) as u32;
-        let m1 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr.add(8) as *const __m512i), vk) as u32;
-        (m0 | (m1 << 8)).count_ones()
-    }
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512vl")))]
-    {
-        let mut c = 0u32;
-        for i in 0..16 {
-            c += (*ptr.add(i) < key) as u32;
+        if std::arch::is_x86_feature_detected!("avx512f") && std::arch::is_x86_feature_detected!("avx512vl") {
+            return avx512_leaf_lt_16(ptr, key);
         }
-        c
+        if std::arch::is_x86_feature_detected!("avx2") {
+            return avx2_leaf_lt::<16>(ptr, key);
+        }
     }
+    let mut c = 0u32;
+    for i in 0..16 {
+        c += (*ptr.add(i) < key) as u32;
+    }
+    c
 }
 
 #[inline(always)]
 unsafe fn leaf_count_lt_32(ptr: *const u64, key: u64) -> u32 {
-    #[cfg(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512vl"))]
+    #[cfg(target_arch = "x86_64")]
     {
-        let vk = _mm512_set1_epi64(key as i64);
-        let m0 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr as *const __m512i), vk) as u32;
-        let m1 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr.add(8) as *const __m512i), vk) as u32;
-        let m2 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr.add(16) as *const __m512i), vk) as u32;
-        let m3 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr.add(24) as *const __m512i), vk) as u32;
-        (m0 | (m1 << 8) | (m2 << 16) | (m3 << 24)).count_ones()
-    }
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512vl")))]
-    {
-        let mut c = 0u32;
-        for i in 0..32 {
-            c += (*ptr.add(i) < key) as u32;
+        if std::arch::is_x86_feature_detected!("avx512f") && std::arch::is_x86_feature_detected!("avx512vl") {
+            return avx512_leaf_lt_32(ptr, key);
         }
-        c
+        if std::arch::is_x86_feature_detected!("avx2") {
+            return avx2_leaf_lt::<32>(ptr, key);
+        }
     }
+    let mut c = 0u32;
+    for i in 0..32 {
+        c += (*ptr.add(i) < key) as u32;
+    }
+    c
 }
 
 #[inline(always)]
 unsafe fn leaf_count_lt_64(ptr: *const u64, key: u64) -> u32 {
-    #[cfg(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512vl"))]
+    #[cfg(target_arch = "x86_64")]
     {
-        let vk = _mm512_set1_epi64(key as i64);
-        let m0 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr as *const __m512i), vk) as u64;
-        let m1 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr.add(8) as *const __m512i), vk) as u64;
-        let m2 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr.add(16) as *const __m512i), vk) as u64;
-        let m3 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr.add(24) as *const __m512i), vk) as u64;
-        let m4 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr.add(32) as *const __m512i), vk) as u64;
-        let m5 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr.add(40) as *const __m512i), vk) as u64;
-        let m6 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr.add(48) as *const __m512i), vk) as u64;
-        let m7 = _mm512_cmplt_epu64_mask(_mm512_loadu_si512(ptr.add(56) as *const __m512i), vk) as u64;
-        (m0 | (m1 << 8) | (m2 << 16) | (m3 << 24) | (m4 << 32) | (m5 << 40) | (m6 << 48) | (m7 << 56)).count_ones()
-    }
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "avx512f", target_feature = "avx512vl")))]
-    {
-        let mut c = 0u32;
-        for i in 0..64 {
-            c += (*ptr.add(i) < key) as u32;
+        if std::arch::is_x86_feature_detected!("avx512f") && std::arch::is_x86_feature_detected!("avx512vl") {
+            return avx512_leaf_lt_64(ptr, key);
         }
-        c
+        if std::arch::is_x86_feature_detected!("avx2") {
+            return avx2_leaf_lt::<64>(ptr, key);
+        }
     }
+    let mut c = 0u32;
+    for i in 0..64 {
+        c += (*ptr.add(i) < key) as u32;
+    }
+    c
 }
 
 // ============================================================================
@@ -1348,6 +1408,13 @@ impl<'a> ApexIndex<'a> {
             (_, 32) => self.batch_direct::<32>(keys, out),
             (_, 64) => self.batch_direct::<64>(keys, out),
             (_, _)  => self.batch_direct::<16>(keys, out),
+        }
+    }
+
+    pub fn upper_bound_batch(&self, keys: &[u64], out: &mut [usize]) {
+        assert_eq!(keys.len(), out.len());
+        for i in 0..keys.len() {
+            out[i] = self.upper_bound(keys[i]);
         }
     }
 

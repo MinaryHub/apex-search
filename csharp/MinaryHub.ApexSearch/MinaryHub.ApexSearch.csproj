@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+
+    <PackageId>MinaryHub.ApexSearch</PackageId>
+    <Version>1.1.0</Version>
+    <Authors>MinaryHub</Authors>
+    <Company>MinaryHub</Company>
+    <Description>APEX-Search v1.1.0: Adaptive Piecewise Entropy-Routed Vector Search &amp; 3-Tier Dynamic LSM Engine for .NET 8+ (Bundled Linux x64 Native AVX-512/AVX2 + Pure Managed .NET Cross-OS Fallback).</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/MinaryHub/apex-search</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/MinaryHub/apex-search</PackageProjectUrl>
+    <PackageTags>search;simd;avx512;learned-index;lsm;algorithms;binary-search</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="README.md" />
+    <None Include="../../build/libapex_search.so"
+          Pack="true"
+          PackagePath="runtimes/linux-x64/native/libapex_search.so"
+          Link="runtimes/linux-x64/native/libapex_search.so"
+          CopyToOutputDirectory="PreserveNewest"
+          Condition="Exists('../../build/libapex_search.so')" />
+  </ItemGroup>
+</Project>

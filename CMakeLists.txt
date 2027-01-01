@@ -1,10 +1,10 @@
 cmake_minimum_required(VERSION 3.16)
 
 project(apex_search
-    VERSION 1.0.0
+    VERSION 1.1.0
     DESCRIPTION "APEX-Search: Adaptive Piecewise Entropy-Routed Vector Search & 3-Tier Dynamic LSM Engine"
     HOMEPAGE_URL "https://github.com/MinaryHub/apex-search"
-    LANGUAGES CXX
+    LANGUAGES C CXX
 )
 
 include(GNUInstallDirs)
@@ -15,10 +15,11 @@ if(CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME)
     set(APEX_IS_TOP_LEVEL ON)
 endif()
 
-option(APEX_BUILD_EXAMPLES   "Build APEX-Search C++20 example programs" ${APEX_IS_TOP_LEVEL})
-option(APEX_BUILD_DEMO       "Build APEX-Search interactive CLI demo and Xeon probe" ${APEX_IS_TOP_LEVEL})
-option(APEX_BUILD_TESTS      "Build APEX-Search correctness and fuzz test suite" ${APEX_IS_TOP_LEVEL})
-option(APEX_BUILD_BENCHMARKS "Build full SOTA benchmark executables" OFF)
+option(APEX_BUILD_C_LIBRARY   "Build C99 shared (.so) and static (.a) FFI libraries" ON)
+option(APEX_BUILD_EXAMPLES    "Build APEX-Search C++20 and C99 example programs" ${APEX_IS_TOP_LEVEL})
+option(APEX_BUILD_DEMO        "Build APEX-Search interactive CLI demo and Xeon probe" ${APEX_IS_TOP_LEVEL})
+option(APEX_BUILD_TESTS       "Build APEX-Search correctness and fuzz test suite" ${APEX_IS_TOP_LEVEL})
+option(APEX_BUILD_BENCHMARKS  "Build full SOTA benchmark executables" OFF)
 option(APEX_ENABLE_NATIVE_ARCH "Enable -march=native on GCC/Clang x86_64 builds" ON)
 
 find_package(Threads REQUIRED)
@@ -36,7 +37,6 @@ target_include_directories(apex_search INTERFACE
 )
 target_link_libraries(apex_search INTERFACE Threads::Threads)
 
-# Helper to apply consistent optimization/warning flags to local targets
 function(apex_configure_target tgt)
     target_link_libraries(${tgt} PRIVATE apex_search::apex_search)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
@@ -52,6 +52,27 @@ function(apex_configure_target tgt)
         target_compile_options(${tgt} PRIVATE /W4 $<$<CONFIG:Release>:/O2>)
     endif()
 endfunction()
+
+# ============================================================================
+# C99 Shared (.so) & Static (.a) FFI Libraries
+# ============================================================================
+if(APEX_BUILD_C_LIBRARY)
+    add_library(apex_search_shared SHARED src/apex_search_c.cpp)
+    set_target_properties(apex_search_shared PROPERTIES
+        OUTPUT_NAME apex_search
+        VERSION ${PROJECT_VERSION}
+        SOVERSION ${PROJECT_VERSION_MAJOR}
+        CXX_VISIBILITY_PRESET hidden
+    )
+    apex_configure_target(apex_search_shared)
+
+    add_library(apex_search_static STATIC src/apex_search_c.cpp)
+    set_target_properties(apex_search_static PROPERTIES
+        OUTPUT_NAME apex_search
+        POSITION_INDEPENDENT_CODE ON
+    )
+    apex_configure_target(apex_search_static)
+endif()
 
 # ============================================================================
 # Developer Examples
@@ -75,6 +96,12 @@ if(APEX_BUILD_EXAMPLES)
         if(APEX_ENABLE_NATIVE_ARCH AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
             target_compile_options(04_single_header_minimal PRIVATE -march=native)
         endif()
+    endif()
+
+    if(APEX_BUILD_C_LIBRARY)
+        add_executable(05_c_abi_example examples/05_c_abi_example.c)
+        target_include_directories(05_c_abi_example PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+        target_link_libraries(05_c_abi_example PRIVATE apex_search_shared)
     endif()
 endif()
 
@@ -121,6 +148,15 @@ endif()
 install(TARGETS apex_search
     EXPORT apex_searchTargets
 )
+
+if(APEX_BUILD_C_LIBRARY)
+    install(TARGETS apex_search_shared apex_search_static
+        EXPORT apex_searchTargets
+        LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+    )
+endif()
 
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/apex"
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"

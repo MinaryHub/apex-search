@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "apex-search"
+version = "1.1.0"
+description = "APEX-Search v1.1.0: Adaptive Piecewise Entropy-Routed Vector Search & 3-Tier Dynamic LSM Engine for Python (Bundled C++20 AVX-512/AVX2 + Pure Python Fallback)"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+authors = [{ name = "MinaryHub" }]
+keywords = ["search", "simd", "avx512", "learned-index", "lsm", "binary-search"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Libraries",
+]
+
+[project.urls]
+Homepage = "https://github.com/MinaryHub/apex-search"
+Repository = "https://github.com/MinaryHub/apex-search"
+Issues = "https://github.com/MinaryHub/apex-search/issues"
+
+[tool.setuptools.packages.find]
+where = ["python"]
+
+[tool.setuptools.package-data]
+apex_search = ["_lib/*.so", "_lib/*.dylib", "_lib/*.dll"]

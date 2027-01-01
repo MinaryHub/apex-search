@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing release tag to build and publish (e.g. v1.0.0)"
+        description: "Existing release tag to build and publish (e.g. v1.1.0)"
         required: true
-        default: "v1.0.0"
+        default: "v1.1.0"
 
 permissions:
   contents: write
@@ -23,16 +23,35 @@ jobs:
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
 
-      - name: Build portable x86_64 SDK, verify tests, and package assets
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Build & verify C++20, C99, Rust, Java, C#, and Python libraries
         run: |
-          make all ARCH_FLAGS="-march=x86-64-v3"
+          make all c_lib ARCH_FLAGS="-march=x86-64-v3"
           make test ARCH_FLAGS="-march=x86-64-v3"
           ./build/01_quickstart_static
           ./build/04_single_header_minimal
-          python3 scripts/build_release_assets.py --out-dir dist
-          cd dist && sha256sum -c SHA256SUMS
+          ./build/05_c_abi_example
 
-      - name: Publish GitHub Release and upload assets
+          (cd rust && cargo test --release && cargo package --allow-dirty --no-verify)
+          ARCH_FLAGS="-march=x86-64-v3" bash scripts/build_java.sh
+          bash scripts/build_csharp.sh
+
+          PYTHONPATH=python python3 -m unittest discover -s python/tests -v
+          PYTHONPATH=python python3 -m apex_search
+
+          python3 scripts/build_release_assets.py --out-dir dist
+          (cd dist && sha256sum -c SHA256SUMS)
+
+          VER="$(tr -d '[:space:]' < VERSION)"
+          python3 -m venv /tmp/apex_rel_venv
+          /tmp/apex_rel_venv/bin/pip install --no-index --no-deps "dist/apex_search-${VER}-py3-none-any.whl"
+          (cd /tmp && /tmp/apex_rel_venv/bin/python -m apex_search)
+
+      - name: Publish GitHub Release and upload all 11 assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
@@ -40,15 +59,22 @@ jobs:
           VER="${RELEASE_TAG#v}"
           ASSETS=(
             "dist/apex-search-${VER}-single-header.hpp"
-            "dist/apex-search-${VER}-linux-x86_64-sdk.tar.gz"
-            "dist/apex-search-${VER}-rust-crate.tar.gz"
+            "dist/apex-search-${VER}-c-cpp-linux-x86_64.tar.gz"
+            "dist/apex_search-${VER}.crate"
+            "dist/apex-search-${VER}.jar"
+            "dist/apex-search-${VER}-java-sdk.zip"
+            "dist/MinaryHub.ApexSearch.${VER}.nupkg"
+            "dist/apex-search-${VER}-csharp-dotnet.zip"
+            "dist/apex_search-${VER}-py3-none-any.whl"
+            "dist/apex-search-${VER}-python-sdist.tar.gz"
             "dist/apex-search-${VER}-web-demo.html"
             "dist/SHA256SUMS"
           )
+          TITLE="APEX-Search ${RELEASE_TAG} — Multi-Language Library Release (C++ · Rust · Java · C# · Python)"
           if gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release edit "$RELEASE_TAG" \
               --repo "${{ github.repository }}" \
-              --title "APEX-Search ${RELEASE_TAG} — Initial Production Release" \
+              --title "$TITLE" \
               --notes-file dist/RELEASE_NOTES.md
             gh release upload "$RELEASE_TAG" "${ASSETS[@]}" \
               --repo "${{ github.repository }}" \
@@ -57,6 +83,6 @@ jobs:
             gh release create "$RELEASE_TAG" "${ASSETS[@]}" \
               --repo "${{ github.repository }}" \
               --verify-tag \
-              --title "APEX-Search ${RELEASE_TAG} — Initial Production Release" \
+              --title "$TITLE" \
               --notes-file dist/RELEASE_NOTES.md
           fi
